@@ -13,7 +13,8 @@ import {
   REGION_LABEL,
 } from "@/lib/data";
 import { venueParts } from "@/lib/director";
-import { isPastTournament } from "@/lib/tournament-state";
+import { isArchivedByDate } from "@/lib/tournament-state";
+import TournamentArchiveTabs from "@/components/TournamentArchiveTabs";
 import { parseLeagueDateOnly } from "@/lib/league-time";
 import {
   getRegionPrefSnapshot,
@@ -72,7 +73,6 @@ export default function TournamentBrowser({ groups }) {
   const [explicitView, setExplicitView] = useState(null);
   const storedView = useSyncExternalStore(subscribeStorage, getStoredView, getStoredViewServer);
   const view = explicitView ?? (storedView === "month" ? "month" : "region");
-  const [showPast, setShowPast] = useState(false);
   const regionPref = useSyncExternalStore(
     subscribeRegionPref,
     getRegionPrefSnapshot,
@@ -91,13 +91,9 @@ export default function TournamentBrowser({ groups }) {
     return groups.filter((g) => g.region === regionPref);
   }, [groups, regionPref]);
 
-  // Past is derived: status is rarely written, so a finished tournament
-  // (games settled, moot if-games excluded) counts as past even when the
-  // row still says "upcoming". status === "complete" still covers older
-  // seed rows with no game data.
-  // Shared rule (lib/tournament-state tournamentPhase): last day before today
-  // in the tournament's zone, every game final, or status "complete".
-  const isPast = (t) => isPastTournament(t);
+  // Archive by date only: the last day is before today in the tournament's
+  // zone. Upcoming and in-progress events stay on the default view.
+  const isPast = (t) => isArchivedByDate(t);
 
   // Public upcoming = has a real event poster, or a bracket on the site.
   // Others stay listed but greyed (not linked / not registerable) until a
@@ -126,6 +122,16 @@ export default function TournamentBrowser({ groups }) {
     .map((g) => ({ ...g, tournaments: [...g.tournaments].sort(byStartDateDesc) }));
 
   const pastCount = pastByRegion.reduce((sum, g) => sum + g.tournaments.length, 0);
+
+  const [showArchive, setShowArchive] = useState(false);
+
+  const pastByMonth = groupByMonth(
+    scopedGroups
+      .flatMap((g) =>
+        g.tournaments.filter(isPast).map((t) => ({ ...t, regionLabel: g.label }))
+      )
+      .sort(byStartDateDesc)
+  ).reverse();
 
   const upcomingByMonth = groupByMonth(
     scopedGroups
@@ -169,31 +175,32 @@ export default function TournamentBrowser({ groups }) {
         </button>
       </div>
 
-      {view === "region" ? (
-        <RegionView groups={upcomingPublicByRegion} />
+      {(pastCount > 0 || showArchive) && (
+        <TournamentArchiveTabs
+          archive={showArchive}
+          onCurrent={() => setShowArchive(false)}
+          onArchive={() => setShowArchive(true)}
+        />
+      )}
+
+      {showArchive ? (
+        view === "region" ? (
+          <RegionView groups={pastByRegion} />
+        ) : (
+          <MonthView months={pastByMonth} />
+        )
       ) : (
-        <MonthView months={upcomingByMonth} />
-      )}
-
-      {upcomingUnpublished.length > 0 && (
-        <UnpublishedScheduleBlock tournaments={upcomingUnpublished} />
-      )}
-
-      {pastCount > 0 && (
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowPast((v) => !v)}
-            className="btn-transient"
-          >
-            {showPast ? "Hide past tournaments" : `Past tournaments (${pastCount})`}
-          </button>
-          {showPast && (
-            <div className="mt-4">
-              <RegionView groups={pastByRegion} />
-            </div>
+        <>
+          {view === "region" ? (
+            <RegionView groups={upcomingPublicByRegion} />
+          ) : (
+            <MonthView months={upcomingByMonth} />
           )}
-        </div>
+
+          {upcomingUnpublished.length > 0 && (
+            <UnpublishedScheduleBlock tournaments={upcomingUnpublished} />
+          )}
+        </>
       )}
     </div>
   );
