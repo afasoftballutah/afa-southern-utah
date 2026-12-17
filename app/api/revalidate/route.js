@@ -4,13 +4,19 @@ import { revalidateTournamentPages } from "@/lib/tournament-isr";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function authorized(request) {
-  const secret = process.env.CRON_SECRET;
+function matchesSecret(header, secret) {
   if (!secret) return false;
-  const header = request.headers.get("authorization") ?? "";
   const expected = `Bearer ${secret}`;
   if (header.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(header), Buffer.from(expected));
+}
+
+function authorized(request) {
+  const header = request.headers.get("authorization") ?? "";
+  return (
+    matchesSecret(header, process.env.CRON_SECRET) ||
+    matchesSecret(header, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  );
 }
 
 export async function POST(request) {
